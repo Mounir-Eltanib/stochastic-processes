@@ -1,0 +1,25 @@
+/* This book's own settings, imported by engine.css. The engine files next to this one are the same in every book
+   and are replaced when the engine is updated; this file is not. */
+:root {
+  --page: #efe9d8; --board: #fbf8ef; --panel: #fffdf7; --edge: #d8d0b8;
+  --chalk: #1f2429; --dim: #5f6670; --faint: #b7b2a2;
+  --task: #1f7a8c; --quiz: #1f7a8c; --good: #2f7d4f; --bad: #c1443b;
+  --on-fill: #fff; --vignette: rgba(120, 100, 60, .09); color-scheme: light;
+  --rule: #e5dfcd; --track: #e0dac6; --track-ask: #cfe1e4;
+  --bar-edge: #ddd5bf; --hover: #f1ecdd; --veil: #efe9d8;
+  --ui: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+:root .cover-t, :root .fin .prompt { letter-spacing: 0; }
+
+/* Arabic translation band: always visible under the English narration caption. */
+.ar-caption {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  width: max-content; max-width: min(1400px, calc(var(--sw, 1600px) - 80px));
+  padding: 8px 24px; border-radius: 12px;
+  background: color-mix(in srgb, var(--veil) 90%, #1f7a8c 10%);
+  border: 1px solid color-mix(in srgb, var(--task) 35%, transparent);
+  color: var(--chalk); font-family: "Segoe UI", "Noto Sans Arabic", Tahoma, sans-serif;
+  font-size: 26px; line-height: 1.35; text-align: center;
+  direction: rtl; unicode-bidi: plaintext; pointer-events: none; z-index: 22;
+}
+.ar-caption[hidden] { display: none; }

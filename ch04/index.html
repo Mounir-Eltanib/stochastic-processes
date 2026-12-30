@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Stochastic Processes and Stationarity</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render">
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="audio/en/timings.js"></script>
+<script src="audio/en/timings.ar.js"></script>
+<script src="../lib/bilingual.js"></script>
+<script>
+'use strict';
+const CHAPTER = { number: 4, title: 'Stochastic Processes and Stationarity', minutes: 4 };
+
+const TEAL = '#1f7a8c', RED = '#c1443b', GREEN = '#2f7d4f', AMBER = '#b07a1a', PURPLE = '#6a5fa8', GOLD = '#7d7552';
+const EDGE = '#d8d0b8', CARD_BG = '#fffdf7';
+const MONO = 'Consolas, "Cascadia Mono", monospace';
+
+const measureStr = (str, size, weight = 500, font = UI) => {
+  const c = measureStr.ctx || (measureStr.ctx = document.createElement('canvas').getContext('2d'));
+  c.font = `${weight} ${size}px ${font}`;
+  return c.measureText(str).width;
+};
+
+// t0: number -> fade in at t0; null -> start hidden (reveal manually); false -> visible now (no tween)
+const cbTxt = (p, str, x, y, t0, o = {}) => {
+  const size = o.size || 26;
+  const initO = (t0 === false || t0 == null) ? (o.o ?? (t0 === false ? 1 : 0)) : 0;
+  const e = T(p, str, { x, y, size, fill: o.fill || COL.chalk, font: o.font || UI, weight: o.weight || 500, anchor: o.anchor || 'start', o: initO });
+  if (typeof t0 === 'number') show(e, t0, o.dur || .4);
+  return e;
+};
+const cbMono = (p, str, x, y, t0, o = {}) => cbTxt(p, str, x, y, t0, { font: MONO, ...o });
+
+const cbLine = (p, parts, x, y, size, t0, o = {}) => {
+  const items = [];
+  let cx = x;
+  for (const pt of parts) {
+    const str = Array.isArray(pt) ? pt[0] : pt;
+    const fill = (Array.isArray(pt) ? pt[1] : null) || o.fill || COL.chalk;
+    const weight = (Array.isArray(pt) ? pt[2] : null) || o.weight || 500;
+    const e = cbMono(p, str, cx, y, t0, { size, fill, weight, dur: o.dur || .4 });
+    items.push(e);
+    cx += measureStr(str, size, weight, MONO);
+  }
+  return { items, endX: cx };
+};
+
+const cbBox = (p, x, y, w, h, t0, o = {}) => {
+  const attrs = { x, y, width: w, height: h, rx: o.rx ?? 12, fill: o.fill || 'none', stroke: o.stroke || EDGE, 'stroke-width': o.sw ?? 2.5 };
+  if (o.dash) attrs['stroke-dasharray'] = o.dash;
+  const e = mk('rect', attrs, p);
+  const initO = (t0 === false || t0 == null) ? (o.o ?? (t0 === false ? 1 : 0)) : 0;
+  put(e, { o: initO });
+  if (typeof t0 === 'number') show(e, t0, o.dur || .4);
+  return e;
+};
+
+const cbHi = (el, t0, color, alpha = .2) => {
+  const x = st(el).x, y = st(el).y, size = +el.getAttribute('font-size');
+  const w = el.getBBox().width, a = el.getAttribute('text-anchor');
+  const x0 = a === 'middle' ? x - w / 2 : a === 'end' ? x - w : x;
+  const r = mk('rect', { x: x0 - 5, y: y - size * .92, width: w + 10, height: size * 1.26, rx: 7, fill: color, stroke: 'none' }, el.parentNode);
+  el.parentNode.insertBefore(r, el);
+  put(r, { o: 0 });
+  tw(r, { o: alpha }, t0, .35);
+  return r;
+};
+
+const cbCard = (p, x, y, w, h, title, t0, o = {}) => {
+  const g = G(p);
+  cbBox(g, x, y, w, h, t0, { fill: o.fill || CARD_BG, stroke: o.stroke || EDGE, sw: o.sw || 2.5, rx: 14 });
+  if (title) {
+    const tf = o.titleFill || '#f2efe4';
+    cbBox(g, x + 1.5, y + 1.5, w - 3, 42, t0, { fill: tf, stroke: 'none', sw: 0, rx: 12 });
+    cbBox(g, x + 2, y + 26, w - 4, 17, t0, { fill: tf, stroke: 'none', sw: 0, rx: 0 });
+    const ln = mk('line', { x1: x, y1: y + 44, x2: x + w, y2: y + 44, stroke: o.stroke || EDGE, 'stroke-width': 2 }, g);
+    if (t0 === false || t0 == null) put(ln, { o: t0 === false ? 1 : 0 });
+    else { put(ln, { o: 0 }); show(ln, t0, .4); }
+    cbTxt(g, title, x + 20, y + 29, t0, { size: o.titleSize || 21, fill: o.titleColor || COL.dim, weight: 700 });
+  }
+  return g;
+};
+
+const cbCell = (p, x, y, w, h, label, value, t0, o = {}) => {
+  const g = G(p);
+  if (label) cbTxt(g, label, x + w / 2, y - 10, t0, { size: o.lsize || 20, fill: o.labelFill || COL.dim, anchor: 'middle', weight: 700 });
+  cbBox(g, x, y, w, h, t0, { fill: o.fill || CARD_BG, stroke: o.stroke || TEAL, sw: o.sw || 2.5, rx: 10 });
+  const val = cbMono(g, value, x + w / 2, y + h / 2 + (o.voff || 10), t0, { size: o.vsize || 30, fill: o.valueFill || COL.chalk, anchor: 'middle', weight: 700 });
+  return { g, val };
+};
+
+const cbTag = (p, str, x, y, t0, o = {}) => {
+  const size = o.size || 22, padX = o.padX || 18, h = o.h || 42;
+  const w = o.w || (measureStr(str, size, o.weight || 700, o.font || UI) + padX * 2);
+  const bx = o.anchor === 'middle' ? x - w / 2 : x;
+  const box = cbBox(p, bx, y - h / 2, w, h, t0, { fill: o.fill || '#f3efe2', stroke: o.stroke || EDGE, sw: o.sw || 2, rx: h / 2 });
+  const text = cbTxt(p, str, bx + w / 2, y + size * .35, t0, { size, fill: o.textFill || COL.chalk, weight: o.weight || 700, anchor: 'middle', font: o.font || UI });
+  return { box, text, w, x0: bx, x1: bx + w };
+};
+
+const cbArrow = (p, pts, t0, o = {}) => {
+  const r1 = v => Math.round(v * 10) / 10;
+  const n = pts.length, [x2, y2] = pts[n - 1], [px, py] = pts[n - 2];
+  const dx = x2 - px, dy = y2 - py, L = Math.hypot(dx, dy) || 1;
+  const ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+  const hl = o.hl || 13, hw = o.hw || 6.5;
+  const hx1 = r1(x2 - hl * ux + hw * nx), hy1 = r1(y2 - hl * uy + hw * ny);
+  const hx2 = r1(x2 - hl * ux - hw * nx), hy2 = r1(y2 - hl * uy - hw * ny);
+  const body = 'M' + pts.map(pt => `${r1(pt[0])} ${r1(pt[1])}`).join('L');
+  const d = `${body}M${hx1} ${hy1}L${r1(x2)} ${r1(y2)}L${hx2} ${hy2}`;
+  const e = path(p, d, { stroke: o.color || COL.dim, 'stroke-width': o.sw || 3.5, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, o.dur || .6);
+  return e;
+};
+
+const cbCross = (p, x, y, t0, color = RED, r = 12) => {
+  const e = path(p, `M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}`,
+    { stroke: color, 'stroke-width': 4.5, fill: 'none', 'stroke-linecap': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, .35);
+  return e;
+};
+
+const cbCheck = (p, x, y, t0, color = GREEN) => {
+  const e = path(p, `M${x - 12} ${y + 1}L${x - 3} ${y + 11}L${x + 15} ${y - 11}`,
+    { stroke: color, 'stroke-width': 5, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, .35);
+  return e;
+};
+
+const beatTitle = (p, str, t0, y = 86, size = 36) => cbTxt(p, str, 800, y, t0, { size, weight: 700, anchor: 'middle', fill: COL.chalk });
+
+
+// Shared diagram kit for stochastic-processes lessons.
+// Uses the cb* helpers and constants from the chapter preamble.
+
+// x→y plot mapping: u in [0,1] -> x0+u*w, v in [0,1] -> y0+h-v*h
+const spPt = (x, y, w, h, u, v) => [x + u * w, y + h - v * h];
+
+const spAxes = (p, x, y, w, h, xlab, ylab, t0, o = {}) => {
+  const g = G(p);
+  cbArrow(g, [[x, y + h], [x + w, y + h]], t0, { color: COL.dim, sw: 2.5, hl: 9, hw: 4.5 });
+  cbArrow(g, [[x, y + h], [x, y]], t0, { color: COL.dim, sw: 2.5, hl: 9, hw: 4.5 });
+  cbTxt(g, xlab, x + w + 8, y + h + 24, t0, { size: 19, fill: COL.dim, weight: 700 });
+  cbTxt(g, ylab, x - 4, y - 14, t0, { size: 19, fill: COL.dim, weight: 700, anchor: 'middle' });
+  (o.xt || []).forEach(([u, lab]) => {
+    const px = x + u * w;
+    mk('line', { x1: px, y1: y + h - 5, x2: px, y2: y + h + 6, stroke: COL.dim, 'stroke-width': 2 }, g);
+    cbTxt(g, lab, px, y + h + 34, t0 + .05, { size: 17, fill: COL.dim, anchor: 'middle' });
+  });
+  (o.yt || []).forEach(([v, lab]) => {
+    const py = y + h - v * h;
+    mk('line', { x1: x - 6, y1: py, x2: x + 5, y2: py, stroke: COL.dim, 'stroke-width': 2 }, g);
+    cbTxt(g, lab, x - 14, py + 6, t0 + .05, { size: 17, fill: COL.dim, anchor: 'end' });
+  });
+  return g;
+};
+
+const spCurve = (p, x, y, w, h, fn, t0, o = {}) => {
+  const N = o.n || 90;
+  const pts = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, v = fn(u);
+    pts.push(spPt(x, y, w, h, u, Math.max(0, Math.min(1.02, v))));
+  }
+  const e = path(p, 'M' + pts.map(q => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L'),
+    { stroke: o.color || TEAL, 'stroke-width': o.sw || 4.5, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, o.dur || 1.0);
+  return e;
+};
+
+const spArea = (p, x, y, w, h, fn, u0, u1, t0, o = {}) => {
+  const N = 48, pts = [];
+  for (let i = 0; i <= N; i++) {
+    const u = u0 + (u1 - u0) * i / N;
+    pts.push(spPt(x, y, w, h, u, Math.max(0, Math.min(1, fn(u)))));
+  }
+  const a = spPt(x, y, w, h, u0, 0), b = spPt(x, y, w, h, u1, 0);
+  const d = `M${a[0]} ${a[1]}L` + pts.map(q => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L') + `L${b[0]} ${b[1]}Z`;
+  const e = path(p, d, { fill: o.fill || '#cfe9ec', stroke: o.stroke || 'none', 'stroke-width': o.sw || 0 }, { o: 0 });
+  if (typeof t0 === 'number') show(e, t0, o.dur || .6);
+  return e;
+};
+
+// Discrete bars on a mini-axis. items: [[label, height01, color?], ...]
+const spBars = (p, x, y, w, h, items, t0, o = {}) => {
+  const g = G(p);
+  const n = items.length, bw = Math.min(o.bw || 96, (w - (n - 1) * 24) / n);
+  const gap = (w - n * bw) / (n + 1);
+  cbArrow(g, [[x, y + h], [x + w, y + h]], t0, { color: COL.dim, sw: 2.2, hl: 8, hw: 4 });
+  items.forEach((it, i) => {
+    const [lab, vv, col] = it;
+    const bx = x + gap + i * (bw + gap), bh = Math.max(3, vv * (h - 54));
+    const by = y + h - bh;
+    cbBox(g, bx, by, bw, bh, t0 + i * .12, { fill: col || '#cfe9ec', stroke: col || TEAL, sw: 2.2, rx: 6 });
+    cbTxt(g, lab, bx + bw / 2, y + h + 30, t0 + i * .12, { size: 19, fill: COL.dim, anchor: 'middle', weight: 700 });
+    if (o.showVal) cbTxt(g, o.showVal[i], bx + bw / 2, by - 10, t0 + i * .12 + .15,
+      { size: 18, fill: col || TEAL, anchor: 'middle', weight: 700 });
+  });
+  return g;
+};
+
+// Step CDF from jump list: [[x01, level01], ...]; starts at 0
+const spStairs = (p, x, y, w, h, jumps, t0, o = {}) => {
+  const g = G(p);
+  const X = u => x + u * w, Y = v => y + h - v * (h - 20);
+  let prev = 0, d = `M${X(0)} ${Y(0)}`;
+  jumps.forEach(([u, v], i) => {
+    d += `L${X(u)} ${Y(prev)}L${X(u)} ${Y(v)}`;
+    prev = v;
+  });
+  d += `L${X(1)} ${Y(prev)}`;
+  const e = path(g, d, { stroke: o.color || TEAL, 'stroke-width': 4.5, fill: 'none', 'stroke-linejoin': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, o.dur || 1.0);
+  return { g, e, X, Y };
+};
+
+// Probability table: headers + rows (first col is row label); highlight [[r,c],...] (0-based data cells)
+const spTable = (p, x, y, cw, rh, headers, rows, t0, o = {}) => {
+  const g = G(p), W = headers.length * cw, H = (rows.length + 1) * rh;
+  cbBox(g, x, y, W, H, t0, { fill: CARD_BG, stroke: EDGE, sw: 2.5, rx: 10 });
+  headers.forEach((h, c) => {
+    if (c) mk('line', { x1: x + c * cw, y1: y, x2: x + c * cw, y2: y + H, stroke: EDGE, 'stroke-width': 1.5 }, g);
+    cbTxt(g, h, x + (c + .5) * cw, y + rh * .68, t0, { size: 19, fill: o.hdrFill || TEAL, weight: 700, anchor: 'middle' });
+  });
+  mk('line', { x1: x, y1: y + rh, x2: x + W, y2: y + rh, stroke: EDGE, 'stroke-width': 2 }, g);
+  rows.forEach((row, r) => {
+    if (r) mk('line', { x1: x, y1: y + (r + 1) * rh, x2: x + W, y2: y + (r + 1) * rh, stroke: EDGE, 'stroke-width': 1.5 }, g);
+    row.forEach((v, c) => cbTxt(g, v, x + (c + .5) * cw, y + (r + 1.68) * rh,
+      t0 + .06 * (r + 1), { size: 19, font: c ? MONO : UI, fill: c ? COL.chalk : COL.dim, anchor: 'middle', weight: c ? 600 : 700 }));
+  });
+  (o.hi || []).forEach(([r, c, col]) => {
+    const hx = x + c * cw + 4, hy = y + (r + 1) * rh + 4;
+    cbBox(g, hx, hy, cw - 8, rh - 8, (o.hiT ?? t0) + .15, { fill: 'none', stroke: col || RED, sw: 3.5, rx: 6, o: 0 });
+  });
+  return g;
+};
+
+// Equation steps in a framed card
+const spEq = (p, x, y, w, lines, t0, o = {}) => {
+  const h = o.h || (54 + lines.length * 44);
+  const g = cbCard(p, x, y, w, h, o.title || null, t0,
+    { stroke: o.stroke || TEAL, titleFill: o.titleFill || '#e8f4f6', titleColor: o.titleColor || TEAL });
+  const y0 = y + (o.title ? 84 : 48);
+  lines.forEach((ln, i) => {
+    const arr = Array.isArray(ln) ? ln : [ln, COL.chalk];
+    cbMono(g, arr[0], x + 26, y0 + i * 44, (typeof t0 === 'number' ? t0 + .1 : t0) + i * .16,
+      { size: o.size || 23, fill: arr[1] || COL.chalk, weight: arr[2] || 600 });
+  });
+  return g;
+};
+
+// A fan of sample paths with a mean line
+const spPaths = (p, x, y, w, h, fns, t0, o = {}) => {
+  const g = G(p);
+  fns.forEach((fn, i) => {
+    const pts = [];
+    for (let k = 0; k <= 40; k++) {
+      const u = k / 40;
+      pts.push(spPt(x, y, w, h, u, (fn(u) + 1) / 2));
+    }
+    const e = path(g, 'M' + pts.map(q => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L'),
+      { stroke: o.colors ? o.colors[i % o.colors.length] : '#9ecbd3', 'stroke-width': 2.6, fill: 'none', opacity: o.op || .85 }, { d: 0 });
+    if (typeof t0 === 'number') draw(e, t0 + i * .06, .7);
+  });
+  if (o.mean) spCurve(g, x, y, w, h, u => (o.mean(u) + 1) / 2, (typeof t0 === 'number' ? t0 + .5 : t0),
+    { color: o.meanColor || RED, sw: 4.5, n: 40 });
+  return g;
+};
+
+// Compact quiz-choice buttons drawn on the stage (for highlighting the right answer)
+const spOpts = (p, opts, y, t0, o = {}) => {
+  const w = o.w || 280, gap = o.gap || 24, n = opts.length;
+  const total = n * w + (n - 1) * gap, x0 = (1600 - total) / 2;
+  return opts.map((s, i) => {
+    const x = x0 + i * (w + gap);
+    cbBox(p, x, y, w, 78, t0 + i * .1, { fill: '#f7f4ea', stroke: EDGE, sw: 2, rx: 10 });
+    cbTxt(p, `${i + 1}`, x + 32, y + 48, t0 + i * .1, { size: 21, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(p, s, x + 58, y + 48, t0 + i * .1, { size: 20, weight: 600 });
+    return cbBox(p, x + 2, y + 2, w - 4, 74, false, { fill: 'none', stroke: GREEN, sw: 4, rx: 10, o: 0 });
+  });
+};
+
+const BEATS = [
+  ['intro', 'Meet stochastic processes', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'A stochastic process: random variables indexed by time', m('title'), 82, 34);
+
+    cbCard(p, 90, 140, 720, 500, 'One time → one random variable', m('paths'),
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    const X0 = 150, Y0 = 230, W = 600, H = 280;
+    spAxes(p, X0, Y0, W, H, 't', 'X(t)', m('paths') + .1,
+      { xt: [[.25, 't₁']], yt: [] });
+    cbBox(p, X0 + W * .25 - 24, Y0, 48, H, m('paths') + .35,
+      { fill: '#cfe9ec', stroke: RED, sw: 3, rx: 2, o: 0 });
+    cbTxt(p, 'X(t₁) has a distribution', 450, 576, m('paths') + .75,
+      { size: 22, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'Fix t₁ → one random variable.', 450, 612, m('paths') + 1.0,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+
+    cbCard(p, 860, 140, 650, 500, 'All times → a collection of curves', m('paths') + .5,
+      { stroke: RED, titleFill: '#fbeae8', titleColor: RED });
+    const X1 = 920, Y1 = 230, W1 = 530, H1 = 280;
+    spAxes(p, X1, Y1, W1, H1, 't', 'X(t)', m('paths') + .7);
+    spPaths(p, X1, Y1, W1, H1, [
+      u => -.65 + .35 * u + .12 * Math.sin(5 * u),
+      u => -.2 + .5 * u - .1 * Math.cos(4 * u),
+      u => .25 + .3 * u + .1 * Math.sin(6 * u),
+      u => -.45 + .75 * u + .08 * Math.cos(7 * u),
+    ], m('paths') + .9, { colors: ['#9ecbd3', '#7fbac4', '#c9e3e7', '#8fb9c7'] });
+    cbTxt(p, '{ X(t) : t ∈ T }', 1185, 576, m('paths') + 1.5,
+      { size: 28, font: MONO, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'each outcome is a whole path', 1185, 612, m('paths') + 1.75,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['stock', 'A stock price as a process', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Example: S(t), a company stock price', .1, 82, 34);
+
+    cbCard(p, 90, 136, 680, 510, 'Fix one time t₁', m('fix'),
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    cbTxt(p, 'S(t₁) is a single random variable', 430, 244, m('fix') + .2,
+      { size: 24, weight: 700, fill: TEAL, anchor: 'middle' });
+    spBars(p, 150, 320, 560, 210,
+      [['low', .2], ['mid', .5], ['high', .3]], m('fix') + .5, { bw: 110 });
+    cbTxt(p, 'its own distribution at t₁', 430, 588, m('fix') + 1.0,
+      { size: 21, fill: COL.dim, anchor: 'middle' });
+
+    cbCard(p, 830, 136, 680, 510, 'Do this for every t ≥ 0', m('allt'),
+      { stroke: RED, titleFill: '#fbeae8', titleColor: RED });
+    const X0 = 890, Y0 = 230, W = 560, H = 280;
+    spAxes(p, X0, Y0, W, H, 't', 'S(t)', m('allt') + .2);
+    spPaths(p, X0, Y0, W, H, [
+      u => -.4 + .55 * u + .12 * Math.sin(8 * u),
+      u => -.1 + .3 * u - .12 * Math.cos(6 * u),
+      u => -.55 + .8 * u + .08 * Math.sin(11 * u),
+      u => .05 + .45 * Math.sin(5 * u),
+    ], m('allt') + .45, { colors: ['#9ecbd3', '#7fbac4', '#c9e3e7', '#d8b9ad'] });
+    cbTxt(p, 'S = { S(t) : t ≥ 0 }', 1170, 576, m('allt') + 1.1,
+      { size: 27, font: MONO, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'one distribution at each time', 1170, 612, m('allt') + 1.4,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['sample', 'Outcomes are whole time functions', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'An outcome s picks one sample function x(t, s)', .1, 82, 32);
+
+    cbBox(p, 90, 130, 1420, 84, m('outcomes'), { fill: '#e8f4f6', stroke: TEAL, sw: 2.5, rx: 12 });
+    cbMono(p, 's ∈ Ω   →   x(·, s) : T → ℝ', 800, 186, m('outcomes') + .1,
+      { size: 30, fill: TEAL, weight: 700, anchor: 'middle' });
+
+    const X0 = 150, Y0 = 270, W = 1300, H = 290;
+    spAxes(p, X0, Y0, W, H, 't', 'x(t, s)', m('curves') + .1,
+      { xt: [[0, '0'], [.25, 't₁'], [.6, 't₂'], [1, 'T']], yt: [] });
+    const paths = [
+      u => -.5 + .7 * u + .15 * Math.sin(6 * u),
+      u => .15 + .35 * Math.sin(5 * u),
+      u => -.2 + .5 * u - .1 * Math.cos(7 * u),
+      u => .4 - .65 * u + .12 * Math.sin(9 * u),
+    ];
+    spPaths(p, X0, Y0, W, H, paths, m('curves') + .3,
+      { colors: ['#9ecbd3', '#9ecbd3', '#9ecbd3', '#c9e3e7'] });
+    spCurve(p, X0, Y0, W, H, u => (paths[2](u) + 1) / 2, m('curves') + 1.1,
+      { color: RED, sw: 5.5, n: 50 });
+    cbTag(p, 'one chosen outcome s → one sample path', 800, 620, m('curves') + 1.5,
+      { size: 22, anchor: 'middle', fill: '#fbeae8', stroke: RED, textFill: RED, w: 600, padX: 0 });
+  }],
+
+  ['classify', 'Continuous-time and discrete-time processes', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Two ways to index time', .1, 82, 34);
+
+    cbCard(p, 90, 140, 680, 510, 'Continuous time  t ∈ [0, ∞)', m('cont'),
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    const X0 = 150, Y0 = 240, W = 490, H = 250;
+    spAxes(p, X0, Y0, W, H, 't (hours)', 'temperature', m('cont') + .1);
+    spCurve(p, X0, Y0, W, H, u => .45 + .25 * Math.sin(4 * Math.PI * u), m('cont') + .35,
+      { color: TEAL, sw: 4.5 });
+    cbTxt(p, 'city temperature measured over hours', 430, 570, m('cont') + .8,
+      { size: 21, anchor: 'middle' });
+    cbTxt(p, 'an unbroken curve', 430, 610, m('cont') + 1.05,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+
+    cbCard(p, 830, 140, 680, 510, 'Discrete time  n = 0, 1, 2, …', m('disc'),
+      { stroke: RED, titleFill: '#fbeae8', titleColor: RED });
+    const X1 = 890, Y1 = 240, W1 = 490, H1 = 250;
+    spAxes(p, X1, Y1, W1, H1, 'n (step)', 'Xₙ', m('disc') + .1);
+    const dots = [.3, .55, .4, .7, .62, .8, .5, .72];
+    dots.forEach((v, i) => {
+      const cx = X1 + 30 + i * 60, cy = Y1 + H1 - v * H1;
+      cbBox(p, cx - 9, cy - 9, 18, 18, m('disc') + .3 + i * .07,
+        { fill: RED, stroke: RED, sw: 1, rx: 9 });
+    });
+    cbTxt(p, 'a random sequence Xₙ', 1170, 570, m('disc') + 1.1,
+      { size: 22, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'count recorded at each step', 1170, 610, m('disc') + 1.35,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['mean', 'The mean function', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Mean function μ_X(t) = E[X(t)]', .1, 82, 34);
+
+    cbCard(p, 90, 134, 620, 510, 'Example: X(t) = A + B t', m('example'),
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    cbTxt(p, 'A, B independent', 400, 236, m('example') + .15,
+      { size: 23, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'normal(mean 1, variance 1)', 400, 282, m('example') + .35,
+      { size: 21, anchor: 'middle' });
+    cbBox(p, 140, 336, 520, 150, m('example') + .6,
+      { fill: CARD_BG, stroke: EDGE, sw: 2, rx: 10 });
+    cbMono(p, 'E[A] = 1,   E[B] = 1', 400, 394, m('example') + .75,
+      { size: 24, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    cbMono(p, 'μ_X(t) = 1 + t', 400, 452, m('meanline') + .15,
+      { size: 27, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'linearity of expectation, no independence needed', 400, 566, m('meanline') + .5,
+      { size: 18, fill: COL.dim, anchor: 'middle' });
+
+    const X0 = 790, Y0 = 230, W = 690, H = 320;
+    spAxes(p, X0, Y0, W, H, 't', 'X(t)', m('meanline') + .3,
+      { xt: [[0, '0'], [.5, '1'], [1, '2']], yt: [[.25, '1'], [.75, '3']] });
+    spPaths(p, X0, Y0, W, H, [
+      u => -.2 + 1.6 * u + .1 * Math.sin(6 * u),
+      u => .05 + 1.6 * u - .12 * Math.cos(5 * u),
+      u => -.1 + 1.6 * u + .15 * Math.sin(8 * u),
+      u => .1 + 1.6 * u - .08 * Math.sin(4 * u),
+    ], m('meanline') + .4, { colors: ['#9ecbd3', '#7fbac4', '#c9e3e7'], mean: u => -.25 + .5 * u });
+    cbTxt(p, 'μ_X(t) = 1 + t', 1135, 610, m('meanline') + 1.0,
+      { size: 23, fill: RED, weight: 700, anchor: 'middle' });
+  }],
+
+  ['q1', 'Quick check: mean at t = 2', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Quick check: evaluate the mean function', .1, 74, 32);
+    cbBox(p, 100, 120, 1400, 110, .15, { fill: CARD_BG, stroke: TEAL, sw: 2.5, rx: 12 });
+    cbMono(p, 'X(t) = A + B t,   E[A] = E[B] = 1,   μ_X(t) = 1 + t', 800, 188, .2,
+      { size: 26, fill: TEAL, weight: 700, anchor: 'middle' });
+    const hi = spOpts(p, ['1', '2', '3', '4'], 390, .55, { w: 280 });
+    S.q1Hi = hi[2];
+  }, { ask: done => quiz(BAND, [{
+    id: 'sp4-q1',
+    prompt: ['Mean of X(t) = A + Bt at t = 2?'],
+    build: choice([['1'], ['2'], ['3'], ['4']], 2,
+      ['μ_X(2) = 1 + 2 = 3.'],
+      ['That is E[A] alone, at t = 0.', 'That is E[2B], without E[A].', null, 'That adds 1 + 2 + 1.'],
+      () => { put(S.q1Hi, { o: 1 }); pulseFx(S.q1Hi, 1.06); })
+  }], done) }],
+
+  ['autocorr', 'Autocorrelation and autocovariance', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'How similar are two observations of the same process?', .1, 82, 30);
+
+    cbCard(p, 90, 136, 710, 510, 'Autocorrelation', m('def'),
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    cbMono(p, 'R_XX(t, s) = E[X(t) X(s)]', 445, 268, m('def') + .15,
+      { size: 26, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'raw second moment at two times', 445, 344, m('def') + .55,
+      { size: 21, fill: COL.dim, anchor: 'middle' });
+    cbBox(p, 140, 400, 610, 150, m('cov') + .2,
+      { fill: '#eef7f8', stroke: TEAL, sw: 2, rx: 10 });
+    cbMono(p, 'C_XX(t, s) = R_XX(t, s) − μ(t) μ(s)', 445, 470, m('cov') + .35,
+      { size: 21, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'subtract the product of the means', 445, 518, m('cov') + .7,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+
+    cbCard(p, 850, 136, 660, 510, 'At t = s', m('cov') + .5,
+      { stroke: RED, titleFill: '#fbeae8', titleColor: RED });
+    cbMono(p, 'R_XX(t, t) = E[X(t)²]', 1180, 280, m('cov') + .7,
+      { size: 27, fill: RED, weight: 700, anchor: 'middle' });
+    cbMono(p, 'C_XX(t, t) = Var(X(t))', 1180, 370, m('cov') + 1.1,
+      { size: 25, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'The diagonal of R gives the mean-square value;', 1180, 480, m('cov') + 1.5,
+      { size: 20, anchor: 'middle' });
+    cbTxt(p, 'the diagonal of C gives the variance.', 1180, 522, m('cov') + 1.75,
+      { size: 20, anchor: 'middle' });
+  }],
+
+  ['autocorr_eg', 'Worked autocorrelation for X(t) = A + Bt', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Example: R(1, 2) and C(1, 2)', .1, 82, 34);
+
+    spEq(p, 90, 140, 720, [
+      ['X(1)X(2) = (A + B)(A + 2B)', COL.chalk, 600],
+      ['= A² + 3AB + 2B²', TEAL, 700],
+      ['E[A²] = 2,  E[AB] = 1,  E[B²] = 2', COL.dim, 600],
+      ['R(1, 2) = 2 + 3 + 4 = 9', RED, 700],
+    ], m('multiply'), { title: 'Expand, then take expectation', h: 300, size: 22 });
+
+    spEq(p, 860, 140, 650, [
+      ['μ(1) = 2,    μ(2) = 3', TEAL, 700],
+      ['C(1, 2) = 9 − 2·3', COL.chalk, 600],
+      ['= 9 − 6 = 3', RED, 700],
+    ], m('numbers'), { title: 'Subtract the mean product', h: 246, size: 26 });
+
+    cbBox(p, 90, 500, 1420, 150, m('numbers') + .6,
+      { fill: '#f3efe2', stroke: EDGE, sw: 2.5, rx: 12 });
+    cbTxt(p, 'E[AB] = E[A]E[B] = 1 because A and B are independent.', 800, 562, m('numbers') + .8,
+      { size: 23, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'E[A²] = Var(A) + (E[A])² = 1 + 1 = 2', 800, 612, m('numbers') + 1.1,
+      { size: 21, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['cross', 'Cross-correlation of two processes', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Two processes on the same sample space', .1, 82, 34);
+
+    cbCard(p, 90, 140, 680, 510, 'Cross-correlation', m('orth'),
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    cbMono(p, 'R_XY(t, s) = E[X(t) Y(s)]', 430, 268, m('orth') + .15,
+      { size: 26, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbBox(p, 140, 340, 580, 140, m('orth') + .6,
+      { fill: '#eef7f8', stroke: TEAL, sw: 2, rx: 10 });
+    cbTxt(p, 'R_XY(t, s) = 0 for all t, s', 430, 404, m('orth') + .75,
+      { size: 23, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(p, '⇒ X and Y are orthogonal', 430, 450, m('orth') + 1.05,
+      { size: 21, fill: COL.dim, anchor: 'middle' });
+
+    cbCard(p, 830, 140, 680, 510, 'Independence factors', m('indep'),
+      { stroke: GREEN, titleFill: '#e4f5ea', titleColor: GREEN });
+    cbMono(p, 'X ⫫ Y  ⇒  R_XY(t, s) = μ_X(t) μ_Y(s)', 1170, 278, m('indep') + .15,
+      { size: 22, fill: GREEN, weight: 700, anchor: 'middle' });
+    cbMono(p, 'C_XY(t, s) = R_XY − μ_X μ_Y = 0', 1170, 376, m('indep') + .7,
+      { size: 22, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'Independent ⇒ uncorrelated,', 1170, 490, m('indep') + 1.2,
+      { size: 21, anchor: 'middle' });
+    cbTxt(p, 'but zero correlation alone is weaker.', 1170, 536, m('indep') + 1.5,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['stationarity', 'Strict-sense and wide-sense stationarity', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Stationarity: shifting time changes nothing', .1, 82, 34);
+
+    const X0 = 130, Y0 = 160, W = 1340, H = 160;
+    spAxes(p, X0, Y0, W, H, 't', '', m('sss') + .1, { yt: [] });
+    spCurve(p, X0, Y0, W, H, u => .5 + .25 * Math.sin(6 * Math.PI * u), m('sss') + .3,
+      { color: TEAL, sw: 4 });
+    cbArrow(p, [[X0 + W * .25, Y0 + H + 56], [X0 + W * .55, Y0 + H + 56]], m('sss') + .7,
+      { color: RED, sw: 3.5, hl: 11 });
+    cbTag(p, 'shift by h', 710, Y0 + H + 66, m('sss') + .9,
+      { size: 20, anchor: 'middle', fill: '#fbeae8', stroke: RED, textFill: RED, w: 190, padX: 0 });
+
+    cbCard(p, 90, 400, 680, 260, 'Strict-sense stationarity', m('sss'),
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    cbTxt(p, 'Every joint distribution is unchanged', 430, 510, m('sss') + .5,
+      { size: 22, anchor: 'middle' });
+    cbTxt(p, 'by any shift of time.', 430, 552, m('sss') + .8,
+      { size: 22, anchor: 'middle' });
+    cbTxt(p, 'strongest requirement', 430, 610, m('sss') + 1.1,
+      { size: 20, fill: TEAL, weight: 700, anchor: 'middle' });
+
+    cbCard(p, 830, 400, 680, 260, 'Wide-sense stationarity', m('wss'),
+      { stroke: GREEN, titleFill: '#e4f5ea', titleColor: GREEN });
+    cbMono(p, 'μ_X(t) = constant', 1170, 510, m('wss') + .2,
+      { size: 24, fill: GREEN, weight: 700, anchor: 'middle' });
+    cbMono(p, 'R_XX(t, s) = R(τ),  τ = t − s', 1170, 570, m('wss') + .6,
+      { size: 22, fill: GREEN, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'mean and autocorrelation only', 1170, 620, m('wss') + 1.0,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['wss_eg', 'A classic wide-sense stationary process', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Example: X(t) = cos(ωt + Θ), Θ uniform on (−π, π)', .1, 82, 28);
+
+    cbBox(p, 90, 130, 1420, 86, m('phase'), { fill: '#e8f4f6', stroke: TEAL, sw: 2.5, rx: 12 });
+    cbTxt(p, 'The random phase Θ makes every sample path a shifted cosine.', 800, 186, m('phase') + .1,
+      { size: 25, fill: TEAL, weight: 700, anchor: 'middle' });
+
+    const X0 = 130, Y0 = 270, W = 610, H = 280;
+    spAxes(p, X0, Y0, W, H, 't', 'X(t)', m('phase') + .4,
+      { xt: [[0, '0'], [.5, 'π/ω'], [.9, '2π/ω']], yt: [[0, '−1'], [1, '1']] });
+    spPaths(p, X0, Y0, W, H, [
+      u => Math.cos(4 * Math.PI * u),
+      u => Math.cos(4 * Math.PI * u + 1.1),
+      u => Math.cos(4 * Math.PI * u + 2.3),
+    ], m('phase') + .6, { colors: ['#7fbac4', '#c9e3e7', '#9ecbd3'], mean: u => 0, meanColor: RED });
+    cbTxt(p, 'averaging over Θ gives E[X(t)] = 0', 435, 610, m('meanzero') + .4,
+      { size: 21, fill: RED, weight: 700, anchor: 'middle' });
+
+    spEq(p, 800, 260, 710, [
+      ['E[X(t)] = 0   (constant)', RED, 700],
+      ['R(τ) = (a²/2) cos(ωτ)', TEAL, 700],
+      ['depends only on τ = t − s', GREEN, 700],
+    ], m('acf'), { title: 'Autocorrelation depends on the lag', h: 240, size: 23 });
+  }],
+
+  ['q2', 'Quick check: variance from autocorrelation', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Quick check: read the variance from R(τ)', .1, 74, 32);
+    cbBox(p, 100, 120, 1400, 110, .15, { fill: CARD_BG, stroke: TEAL, sw: 2.5, rx: 12 });
+    cbMono(p, 'zero mean   ·   wide-sense stationary   ·   R(τ) = 4 cos(2τ)', 800, 188, .2,
+      { size: 26, fill: TEAL, weight: 700, anchor: 'middle' });
+    const hi = spOpts(p, ['2', '4', '8', '0'], 390, .55, { w: 280 });
+    S.q2Hi = hi[1];
+  }, { ask: done => quiz(BAND, [{
+    id: 'sp4-q2',
+    prompt: ['Variance if R(τ) = 4 cos(2τ)?'],
+    build: choice([['2'], ['4'], ['8'], ['0']], 1,
+      ['R(0) − μ² = 4 − 0 = 4.'],
+      ['2 is the cosine amplitude.', null, 'That doubles R(0).', 'R(0) = 4, not 0.'],
+      () => { put(S.q2Hi, { o: 1 }); pulseFx(S.q2Hi, 1.06); })
+  }], done) }],
+
+  ['props', 'Properties of the WSS autocorrelation', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Three facts about R(τ) for a WSS process', .1, 82, 34);
+
+    const X0 = 140, Y0 = 220, W = 620, H = 300;
+    spAxes(p, X0, Y0, W, H, 'τ', 'R(τ)', m('even'),
+      { xt: [[.2, '−τ'], [.5, '0'], [.8, '+τ']], yt: [[0, '−R(0)'], [1, 'R(0)']] });
+    spCurve(p, X0, Y0, W, H, u => Math.cos(3 * Math.PI * (u - .5)), m('even') + .25,
+      { color: TEAL, sw: 4.5 });
+    cbBox(p, X0 + W * .2 - 6, Y0 + 6, W * .6 + 12, H - 12, m('even') + .7,
+      { fill: '#cfe9ec', stroke: RED, sw: 2, rx: 4, o: 0 });
+    cbTxt(p, '|R(τ)| ≤ R(0)', 450, 620, m('bound') + .3,
+      { size: 23, fill: RED, weight: 700, anchor: 'middle' });
+
+    spEq(p, 820, 150, 690, [
+      ['R(0) = E[X²]  (mean-square value)', TEAL, 700],
+      ['R(−τ) = R(τ)  (even function)', GREEN, 700],
+      ['|R(τ)| ≤ R(0)', RED, 700],
+      ['Var(X) = R(0) − μ²', COL.chalk, 700],
+    ], m('even') + .5, { title: 'Always true for WSS', h: 300, size: 23 });
+  }],
+
+  ['final1', 'Chapter practice', (m) => {
+    const p = panel(0);
+    const gA = G(p, { o: 0 });
+    cbCard(gA, 90, 376, 680, 380, 'X(t) = A cos t + B sin t', false,
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    cbTxt(gA, 'A, B independent, mean 0, variance 1', 430, 460, false,
+      { size: 21, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    cbTxt(gA, 'E[X(t)] = 0   (constant)', 430, 520, false,
+      { size: 23, font: MONO, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(gA, 'R(t, s) = cos t cos s + sin t sin s', 430, 580, false,
+      { size: 20, font: MONO, fill: COL.chalk, weight: 600, anchor: 'middle' });
+    cbTxt(gA, '= cos(t − s)  →  depends on lag', 430, 635, false,
+      { size: 21, font: MONO, fill: GREEN, weight: 700, anchor: 'middle' });
+    const rA = cbBox(gA, 120, 738, 620, 24, false, { fill: 'none', stroke: GREEN, sw: 3.5, rx: 8, o: 0 });
+
+    const gB = G(p, { o: 0 });
+    cbCard(gB, 820, 376, 690, 380, 'Autocorrelation', false,
+      { stroke: RED, titleFill: '#fbeae8', titleColor: RED });
+    const X0 = 880, Y0 = 450, W = 570, H = 220;
+    spAxes(gB, X0, Y0, W, H, 'τ', 'R(τ)', false,
+      { xt: [[0, '−π'], [.5, '0'], [1, 'π']], yt: [[0, '−1'], [1, '1']] });
+    spCurve(gB, X0, Y0, W, H, u => Math.cos(2 * Math.PI * (u - .5)), false,
+      { color: RED, sw: 4.5, n: 60 });
+    cbTxt(gB, 'R(τ) = cos τ', 1165, 735, false,
+      { size: 24, font: MONO, fill: RED, weight: 700, anchor: 'middle' });
+    const rB = cbBox(gB, 850, 738, 630, 24, false, { fill: 'none', stroke: GREEN, sw: 3.5, rx: 8, o: 0 });
+
+    show(gA, m('practice'), .4);
+    S.finalQuiz = {
+      showA: () => { put(gA, { o: 1 }); put(gB, { o: 0 }); },
+      showB: () => { put(gA, { o: 0 }); put(gB, { o: 1 }); },
+      rA, rB,
+    };
+  }, { ask: done => {
+    const F = S.finalQuiz;
+    F.showA();
+    quiz(SCREEN, [{
+      id: 'sp4-p1',
+      prompt: ['Is X(t) = A cos t + B sin t wide-sense stationary?'],
+      build: (body, api) => { F.showA(); return choice(
+        [['Yes: mean 0, R by lag only'], ['No: the mean varies with t'], ['No: variance varies with t'], ['Only if A, B are normal']], 0,
+        ['E[X(t)] = 0 is constant and R(t, s) = cos(t − s) depends only on the lag.'],
+        ['E[A cos t + B sin t] = 0 for every t.', 'Var(X(t)) = cos²t + sin²t = 1 is constant.', 'WSS uses only first and second moments, not normality.'],
+        () => { put(F.rA, { o: 1 }); pulseFx(F.rA, 1.02); })(body, api); },
+    }, {
+      id: 'sp4-p2',
+      prompt: ['What is its autocorrelation R(t, s)?'],
+      build: (body, api) => { F.showB(); return choice(
+        [['cos(t + s)'], ['cos(t − s)'], ['sin(t − s)'], ['2 cos(t − s)']], 1,
+        ['cos t cos s + sin t sin s = cos(t − s).'],
+        ['That uses a minus sign on the sine term.', null, 'The cross terms cancel; cos(t − s) is even.', 'Var(A) = Var(B) = 1 gives coefficient 1, not 2.'],
+        () => { put(F.rB, { o: 1 }); pulseFx(F.rB, 1.02); })(body, api); },
+    }], done, 'Chapter practice');
+  } }],
+
+  ['finish', 'End', (m) => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+BILINGUAL.init();
+</script>
+</body>
+</html>

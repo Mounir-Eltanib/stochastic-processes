@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Joint Distributions, Marginals and Conditioning</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render">
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="audio/en/timings.js"></script>
+<script src="audio/en/timings.ar.js"></script>
+<script src="../lib/bilingual.js"></script>
+<script>
+'use strict';
+const CHAPTER = { number: 2, title: 'Joint Distributions, Marginals and Conditioning', minutes: 5, next: 'ch03/' };
+
+const TEAL = '#1f7a8c', RED = '#c1443b', GREEN = '#2f7d4f', AMBER = '#b07a1a', PURPLE = '#6a5fa8', GOLD = '#7d7552';
+const EDGE = '#d8d0b8', CARD_BG = '#fffdf7';
+const MONO = 'Consolas, "Cascadia Mono", monospace';
+
+const measureStr = (str, size, weight = 500, font = UI) => {
+  const c = measureStr.ctx || (measureStr.ctx = document.createElement('canvas').getContext('2d'));
+  c.font = `${weight} ${size}px ${font}`;
+  return c.measureText(str).width;
+};
+
+// t0: number -> fade in at t0; null -> start hidden (reveal manually); false -> visible now (no tween)
+const cbTxt = (p, str, x, y, t0, o = {}) => {
+  const size = o.size || 26;
+  const initO = (t0 === false || t0 == null) ? (o.o ?? (t0 === false ? 1 : 0)) : 0;
+  const e = T(p, str, { x, y, size, fill: o.fill || COL.chalk, font: o.font || UI, weight: o.weight || 500, anchor: o.anchor || 'start', o: initO });
+  if (typeof t0 === 'number') show(e, t0, o.dur || .4);
+  return e;
+};
+const cbMono = (p, str, x, y, t0, o = {}) => cbTxt(p, str, x, y, t0, { font: MONO, ...o });
+
+const cbLine = (p, parts, x, y, size, t0, o = {}) => {
+  const items = [];
+  let cx = x;
+  for (const pt of parts) {
+    const str = Array.isArray(pt) ? pt[0] : pt;
+    const fill = (Array.isArray(pt) ? pt[1] : null) || o.fill || COL.chalk;
+    const weight = (Array.isArray(pt) ? pt[2] : null) || o.weight || 500;
+    const e = cbMono(p, str, cx, y, t0, { size, fill, weight, dur: o.dur || .4 });
+    items.push(e);
+    cx += measureStr(str, size, weight, MONO);
+  }
+  return { items, endX: cx };
+};
+
+const cbBox = (p, x, y, w, h, t0, o = {}) => {
+  const attrs = { x, y, width: w, height: h, rx: o.rx ?? 12, fill: o.fill || 'none', stroke: o.stroke || EDGE, 'stroke-width': o.sw ?? 2.5 };
+  if (o.dash) attrs['stroke-dasharray'] = o.dash;
+  const e = mk('rect', attrs, p);
+  const initO = (t0 === false || t0 == null) ? (o.o ?? (t0 === false ? 1 : 0)) : 0;
+  put(e, { o: initO });
+  if (typeof t0 === 'number') show(e, t0, o.dur || .4);
+  return e;
+};
+
+const cbHi = (el, t0, color, alpha = .2) => {
+  const x = st(el).x, y = st(el).y, size = +el.getAttribute('font-size');
+  const w = el.getBBox().width, a = el.getAttribute('text-anchor');
+  const x0 = a === 'middle' ? x - w / 2 : a === 'end' ? x - w : x;
+  const r = mk('rect', { x: x0 - 5, y: y - size * .92, width: w + 10, height: size * 1.26, rx: 7, fill: color, stroke: 'none' }, el.parentNode);
+  el.parentNode.insertBefore(r, el);
+  put(r, { o: 0 });
+  tw(r, { o: alpha }, t0, .35);
+  return r;
+};
+
+const cbCard = (p, x, y, w, h, title, t0, o = {}) => {
+  const g = G(p);
+  cbBox(g, x, y, w, h, t0, { fill: o.fill || CARD_BG, stroke: o.stroke || EDGE, sw: o.sw || 2.5, rx: 14 });
+  if (title) {
+    const tf = o.titleFill || '#f2efe4';
+    cbBox(g, x + 1.5, y + 1.5, w - 3, 42, t0, { fill: tf, stroke: 'none', sw: 0, rx: 12 });
+    cbBox(g, x + 2, y + 26, w - 4, 17, t0, { fill: tf, stroke: 'none', sw: 0, rx: 0 });
+    const ln = mk('line', { x1: x, y1: y + 44, x2: x + w, y2: y + 44, stroke: o.stroke || EDGE, 'stroke-width': 2 }, g);
+    if (t0 === false || t0 == null) put(ln, { o: t0 === false ? 1 : 0 });
+    else { put(ln, { o: 0 }); show(ln, t0, .4); }
+    cbTxt(g, title, x + 20, y + 29, t0, { size: o.titleSize || 21, fill: o.titleColor || COL.dim, weight: 700 });
+  }
+  return g;
+};
+
+const cbCell = (p, x, y, w, h, label, value, t0, o = {}) => {
+  const g = G(p);
+  if (label) cbTxt(g, label, x + w / 2, y - 10, t0, { size: o.lsize || 20, fill: o.labelFill || COL.dim, anchor: 'middle', weight: 700 });
+  cbBox(g, x, y, w, h, t0, { fill: o.fill || CARD_BG, stroke: o.stroke || TEAL, sw: o.sw || 2.5, rx: 10 });
+  const val = cbMono(g, value, x + w / 2, y + h / 2 + (o.voff || 10), t0, { size: o.vsize || 30, fill: o.valueFill || COL.chalk, anchor: 'middle', weight: 700 });
+  return { g, val };
+};
+
+const cbTag = (p, str, x, y, t0, o = {}) => {
+  const size = o.size || 22, padX = o.padX || 18, h = o.h || 42;
+  const w = o.w || (measureStr(str, size, o.weight || 700, o.font || UI) + padX * 2);
+  const bx = o.anchor === 'middle' ? x - w / 2 : x;
+  const box = cbBox(p, bx, y - h / 2, w, h, t0, { fill: o.fill || '#f3efe2', stroke: o.stroke || EDGE, sw: o.sw || 2, rx: h / 2 });
+  const text = cbTxt(p, str, bx + w / 2, y + size * .35, t0, { size, fill: o.textFill || COL.chalk, weight: o.weight || 700, anchor: 'middle', font: o.font || UI });
+  return { box, text, w, x0: bx, x1: bx + w };
+};
+
+const cbArrow = (p, pts, t0, o = {}) => {
+  const r1 = v => Math.round(v * 10) / 10;
+  const n = pts.length, [x2, y2] = pts[n - 1], [px, py] = pts[n - 2];
+  const dx = x2 - px, dy = y2 - py, L = Math.hypot(dx, dy) || 1;
+  const ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+  const hl = o.hl || 13, hw = o.hw || 6.5;
+  const hx1 = r1(x2 - hl * ux + hw * nx), hy1 = r1(y2 - hl * uy + hw * ny);
+  const hx2 = r1(x2 - hl * ux - hw * nx), hy2 = r1(y2 - hl * uy - hw * ny);
+  const body = 'M' + pts.map(pt => `${r1(pt[0])} ${r1(pt[1])}`).join('L');
+  const d = `${body}M${hx1} ${hy1}L${r1(x2)} ${r1(y2)}L${hx2} ${hy2}`;
+  const e = path(p, d, { stroke: o.color || COL.dim, 'stroke-width': o.sw || 3.5, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, o.dur || .6);
+  return e;
+};
+
+const cbCross = (p, x, y, t0, color = RED, r = 12) => {
+  const e = path(p, `M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}`,
+    { stroke: color, 'stroke-width': 4.5, fill: 'none', 'stroke-linecap': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, .35);
+  return e;
+};
+
+const cbCheck = (p, x, y, t0, color = GREEN) => {
+  const e = path(p, `M${x - 12} ${y + 1}L${x - 3} ${y + 11}L${x + 15} ${y - 11}`,
+    { stroke: color, 'stroke-width': 5, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, .35);
+  return e;
+};
+
+const beatTitle = (p, str, t0, y = 86, size = 36) => cbTxt(p, str, 800, y, t0, { size, weight: 700, anchor: 'middle', fill: COL.chalk });
+
+
+// Shared diagram kit for stochastic-processes lessons.
+// Uses the cb* helpers and constants from the chapter preamble.
+
+// x→y plot mapping: u in [0,1] -> x0+u*w, v in [0,1] -> y0+h-v*h
+const spPt = (x, y, w, h, u, v) => [x + u * w, y + h - v * h];
+
+const spAxes = (p, x, y, w, h, xlab, ylab, t0, o = {}) => {
+  const g = G(p);
+  cbArrow(g, [[x, y + h], [x + w, y + h]], t0, { color: COL.dim, sw: 2.5, hl: 9, hw: 4.5 });
+  cbArrow(g, [[x, y + h], [x, y]], t0, { color: COL.dim, sw: 2.5, hl: 9, hw: 4.5 });
+  cbTxt(g, xlab, x + w + 8, y + h + 24, t0, { size: 19, fill: COL.dim, weight: 700 });
+  cbTxt(g, ylab, x - 4, y - 14, t0, { size: 19, fill: COL.dim, weight: 700, anchor: 'middle' });
+  (o.xt || []).forEach(([u, lab]) => {
+    const px = x + u * w;
+    mk('line', { x1: px, y1: y + h - 5, x2: px, y2: y + h + 6, stroke: COL.dim, 'stroke-width': 2 }, g);
+    cbTxt(g, lab, px, y + h + 34, t0 + .05, { size: 17, fill: COL.dim, anchor: 'middle' });
+  });
+  (o.yt || []).forEach(([v, lab]) => {
+    const py = y + h - v * h;
+    mk('line', { x1: x - 6, y1: py, x2: x + 5, y2: py, stroke: COL.dim, 'stroke-width': 2 }, g);
+    cbTxt(g, lab, x - 14, py + 6, t0 + .05, { size: 17, fill: COL.dim, anchor: 'end' });
+  });
+  return g;
+};
+
+const spCurve = (p, x, y, w, h, fn, t0, o = {}) => {
+  const N = o.n || 90;
+  const pts = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, v = fn(u);
+    pts.push(spPt(x, y, w, h, u, Math.max(0, Math.min(1.02, v))));
+  }
+  const e = path(p, 'M' + pts.map(q => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L'),
+    { stroke: o.color || TEAL, 'stroke-width': o.sw || 4.5, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, o.dur || 1.0);
+  return e;
+};
+
+const spArea = (p, x, y, w, h, fn, u0, u1, t0, o = {}) => {
+  const N = 48, pts = [];
+  for (let i = 0; i <= N; i++) {
+    const u = u0 + (u1 - u0) * i / N;
+    pts.push(spPt(x, y, w, h, u, Math.max(0, Math.min(1, fn(u)))));
+  }
+  const a = spPt(x, y, w, h, u0, 0), b = spPt(x, y, w, h, u1, 0);
+  const d = `M${a[0]} ${a[1]}L` + pts.map(q => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L') + `L${b[0]} ${b[1]}Z`;
+  const e = path(p, d, { fill: o.fill || '#cfe9ec', stroke: o.stroke || 'none', 'stroke-width': o.sw || 0 }, { o: 0 });
+  if (typeof t0 === 'number') show(e, t0, o.dur || .6);
+  return e;
+};
+
+// Discrete bars on a mini-axis. items: [[label, height01, color?], ...]
+const spBars = (p, x, y, w, h, items, t0, o = {}) => {
+  const g = G(p);
+  const n = items.length, bw = Math.min(o.bw || 96, (w - (n - 1) * 24) / n);
+  const gap = (w - n * bw) / (n + 1);
+  cbArrow(g, [[x, y + h], [x + w, y + h]], t0, { color: COL.dim, sw: 2.2, hl: 8, hw: 4 });
+  items.forEach((it, i) => {
+    const [lab, vv, col] = it;
+    const bx = x + gap + i * (bw + gap), bh = Math.max(3, vv * (h - 54));
+    const by = y + h - bh;
+    cbBox(g, bx, by, bw, bh, t0 + i * .12, { fill: col || '#cfe9ec', stroke: col || TEAL, sw: 2.2, rx: 6 });
+    cbTxt(g, lab, bx + bw / 2, y + h + 30, t0 + i * .12, { size: 19, fill: COL.dim, anchor: 'middle', weight: 700 });
+    if (o.showVal) cbTxt(g, o.showVal[i], bx + bw / 2, by - 10, t0 + i * .12 + .15,
+      { size: 18, fill: col || TEAL, anchor: 'middle', weight: 700 });
+  });
+  return g;
+};
+
+// Step CDF from jump list: [[x01, level01], ...]; starts at 0
+const spStairs = (p, x, y, w, h, jumps, t0, o = {}) => {
+  const g = G(p);
+  const X = u => x + u * w, Y = v => y + h - v * (h - 20);
+  let prev = 0, d = `M${X(0)} ${Y(0)}`;
+  jumps.forEach(([u, v], i) => {
+    d += `L${X(u)} ${Y(prev)}L${X(u)} ${Y(v)}`;
+    prev = v;
+  });
+  d += `L${X(1)} ${Y(prev)}`;
+  const e = path(g, d, { stroke: o.color || TEAL, 'stroke-width': 4.5, fill: 'none', 'stroke-linejoin': 'round' }, { d: 0 });
+  if (typeof t0 === 'number') draw(e, t0, o.dur || 1.0);
+  return { g, e, X, Y };
+};
+
+// Probability table: headers + rows (first col is row label); highlight [[r,c],...] (0-based data cells)
+const spTable = (p, x, y, cw, rh, headers, rows, t0, o = {}) => {
+  const g = G(p), W = headers.length * cw, H = (rows.length + 1) * rh;
+  cbBox(g, x, y, W, H, t0, { fill: CARD_BG, stroke: EDGE, sw: 2.5, rx: 10 });
+  headers.forEach((h, c) => {
+    if (c) mk('line', { x1: x + c * cw, y1: y, x2: x + c * cw, y2: y + H, stroke: EDGE, 'stroke-width': 1.5 }, g);
+    cbTxt(g, h, x + (c + .5) * cw, y + rh * .68, t0, { size: 19, fill: o.hdrFill || TEAL, weight: 700, anchor: 'middle' });
+  });
+  mk('line', { x1: x, y1: y + rh, x2: x + W, y2: y + rh, stroke: EDGE, 'stroke-width': 2 }, g);
+  rows.forEach((row, r) => {
+    if (r) mk('line', { x1: x, y1: y + (r + 1) * rh, x2: x + W, y2: y + (r + 1) * rh, stroke: EDGE, 'stroke-width': 1.5 }, g);
+    row.forEach((v, c) => cbTxt(g, v, x + (c + .5) * cw, y + (r + 1.68) * rh,
+      t0 + .06 * (r + 1), { size: 19, font: c ? MONO : UI, fill: c ? COL.chalk : COL.dim, anchor: 'middle', weight: c ? 600 : 700 }));
+  });
+  (o.hi || []).forEach(([r, c, col]) => {
+    const hx = x + c * cw + 4, hy = y + (r + 1) * rh + 4;
+    cbBox(g, hx, hy, cw - 8, rh - 8, (o.hiT ?? t0) + .15, { fill: 'none', stroke: col || RED, sw: 3.5, rx: 6, o: 0 });
+  });
+  return g;
+};
+
+// Equation steps in a framed card
+const spEq = (p, x, y, w, lines, t0, o = {}) => {
+  const h = o.h || (54 + lines.length * 44);
+  const g = cbCard(p, x, y, w, h, o.title || null, t0,
+    { stroke: o.stroke || TEAL, titleFill: o.titleFill || '#e8f4f6', titleColor: o.titleColor || TEAL });
+  const y0 = y + (o.title ? 84 : 48);
+  lines.forEach((ln, i) => {
+    const arr = Array.isArray(ln) ? ln : [ln, COL.chalk];
+    cbMono(g, arr[0], x + 26, y0 + i * 44, (typeof t0 === 'number' ? t0 + .1 : t0) + i * .16,
+      { size: o.size || 23, fill: arr[1] || COL.chalk, weight: arr[2] || 600 });
+  });
+  return g;
+};
+
+// A fan of sample paths with a mean line
+const spPaths = (p, x, y, w, h, fns, t0, o = {}) => {
+  const g = G(p);
+  fns.forEach((fn, i) => {
+    const pts = [];
+    for (let k = 0; k <= 40; k++) {
+      const u = k / 40;
+      pts.push(spPt(x, y, w, h, u, (fn(u) + 1) / 2));
+    }
+    const e = path(g, 'M' + pts.map(q => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L'),
+      { stroke: o.colors ? o.colors[i % o.colors.length] : '#9ecbd3', 'stroke-width': 2.6, fill: 'none', opacity: o.op || .85 }, { d: 0 });
+    if (typeof t0 === 'number') draw(e, t0 + i * .06, .7);
+  });
+  if (o.mean) spCurve(g, x, y, w, h, u => (o.mean(u) + 1) / 2, (typeof t0 === 'number' ? t0 + .5 : t0),
+    { color: o.meanColor || RED, sw: 4.5, n: 40 });
+  return g;
+};
+
+// Compact quiz-choice buttons drawn on the stage (for highlighting the right answer)
+const spOpts = (p, opts, y, t0, o = {}) => {
+  const w = o.w || 280, gap = o.gap || 24, n = opts.length;
+  const total = n * w + (n - 1) * gap, x0 = (1600 - total) / 2;
+  return opts.map((s, i) => {
+    const x = x0 + i * (w + gap);
+    cbBox(p, x, y, w, 78, t0 + i * .1, { fill: '#f7f4ea', stroke: EDGE, sw: 2, rx: 10 });
+    cbTxt(p, `${i + 1}`, x + 32, y + 48, t0 + i * .1, { size: 21, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(p, s, x + 58, y + 48, t0 + i * .1, { size: 20, weight: 600 });
+    return cbBox(p, x + 2, y + 2, w - 4, 74, false, { fill: 'none', stroke: GREEN, sw: 4, rx: 10, o: 0 });
+  });
+};
+
+const BEATS = [
+  ['intro', 'Joint distributions', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Two variables observed together', m('title'), 86, 38);
+
+    cbCard(p, 90, 144, 680, 340, 'Discrete pair (X, Y)', m('title') + .2,
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    const mini = spTable(p, 150, 248, 110, 48, ['X \\ Y', '0', '1', '2'],
+      [['0', '0.05', '0.05', '0.08'], ['1', '0.05', '0.10', '0.27']], m('title') + .4,
+      { hi: [[1, 2, RED]] });
+    cbTxt(p, 'cell = P(X = x, Y = y)', 490, 446, m('title') + .8,
+      { size: 21, fill: RED, weight: 700, anchor: 'middle' });
+
+    cbArrow(p, [[790, 310], [830, 310]], m('title') + 1.0, { color: GOLD, sw: 3.5, hl: 11 });
+
+    cbCard(p, 850, 144, 660, 340, 'Continuous pair (X, Y)', m('title') + 1.1,
+      { stroke: GREEN, titleFill: '#e4f5ea', titleColor: GREEN });
+    const X0 = 920, Y0 = 236, W = 520, H = 180;
+    spAxes(p, X0, Y0, W, H, 'x', 'y', m('title') + 1.25);
+    spArea(p, X0, Y0, W, H, u => .2 + .6 * Math.exp(-3 * (u - .5) * (u - .5)), .15, .8, m('title') + 1.45,
+      { fill: '#d6ecdf', stroke: GREEN, sw: 2 });
+    cbTxt(p, 'density = a surface over the plane', 1180, 452, m('title') + 1.65,
+      { size: 21, fill: GREEN, weight: 700, anchor: 'middle' });
+
+    cbBox(p, 90, 526, 1420, 120, m('title') + 2.0,
+      { fill: '#f3efe2', stroke: EDGE, sw: 2.5, rx: 14 });
+    const road = ['Joint table', 'Marginals', 'Independence', 'Conditioning'];
+    road.forEach((s, i) => cbTag(p, s, 125 + i * 350, 586, m('title') + 2.15 + i * .16,
+      { size: 21, w: 310, padX: 0, h: 50, fill: CARD_BG, stroke: i % 2 ? GREEN : TEAL, textFill: i % 2 ? GREEN : TEAL }));
+  }],
+
+  ['joint_table', 'The joint probability function', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Joint mass f(x, y) = P(X = x, Y = y)', .1, 82, 34);
+
+    cbBox(p, 90, 128, 1420, 82, m('table'), { fill: '#e8f4f6', stroke: TEAL, sw: 2.5, rx: 12 });
+    cbTxt(p, 'All entries ≥ 0, and all nine entries sum to 1.', 800, 182, m('entries'),
+      { size: 26, fill: TEAL, weight: 700, anchor: 'middle' });
+
+    spTable(p, 240, 246, 170, 62, ['X \\ Y', 'Y=0', 'Y=1', 'Y=2', 'Y=3'],
+      [
+        ['X=0', '0.05', '0.05', '0.08', '0.02'],
+        ['X=1', '0.05', '0.10', '0.27', '0.08'],
+        ['X=2', '0.00', '0.15', '0.10', '0.05'],
+      ], m('table'), { hi: [[2, 2, RED]], hiT: m('entries') });
+
+    cbBox(p, 240, 540, 850, 96, m('entries') + .6,
+      { fill: '#fff7f5', stroke: RED, sw: 2.5, rx: 12 });
+    cbMono(p, 'P(X = 2, Y = 1) = 0.15', 665, 602, m('entries') + .75,
+      { size: 27, fill: RED, weight: 700, anchor: 'middle' });
+
+    cbCard(p, 1120, 246, 390, 390, 'Read a cell', m('entries') + .2,
+      { stroke: GREEN, titleFill: '#e4f5ea', titleColor: GREEN });
+    cbTxt(p, 'row → X', 1315, 366, m('entries') + .4,
+      { size: 24, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'column → Y', 1315, 430, m('entries') + .6,
+      { size: 24, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'intersection =', 1315, 510, m('entries') + .8,
+      { size: 21, fill: COL.dim, anchor: 'middle' });
+    cbTxt(p, 'joint probability', 1315, 560, m('entries') + 1.0,
+      { size: 23, fill: RED, weight: 700, anchor: 'middle' });
+  }],
+
+  ['marginal', 'Marginal distributions', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Add rows or columns to recover one variable', .1, 82, 32);
+
+    spTable(p, 120, 156, 150, 58, ['X \\ Y', '0', '1', '2', '3', 'row sum'],
+      [
+        ['X=0', '0.05', '0.05', '0.08', '0.02', '0.20'],
+        ['X=1', '0.05', '0.10', '0.27', '0.08', '0.50'],
+        ['X=2', '0.00', '0.15', '0.10', '0.05', '0.30'],
+        ['col sum', '0.10', '0.30', '0.45', '0.15', '1.00'],
+      ], .15, { hi: [[0, 5, TEAL], [1, 5, TEAL], [2, 5, TEAL]], hiT: m('row') });
+
+    cbCard(p, 1040, 156, 470, 290, 'Rule', m('row') + .3,
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    cbMono(p, 'f_X(x) = Σ_y f(x, y)', 1275, 268, m('row') + .45,
+      { size: 23, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbMono(p, 'f_Y(y) = Σ_x f(x, y)', 1275, 340, m('col') + .35,
+      { size: 23, fill: GREEN, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'row total → X   ·   column total → Y', 1275, 412, m('sums') + .2,
+      { size: 19, fill: COL.dim, anchor: 'middle' });
+
+    cbCard(p, 120, 480, 680, 180, 'Marginal of X', m('row') + .6,
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    spBars(p, 160, 520, 600, 110, [['0', .2], ['1', .5], ['2', .3]], m('row') + .8,
+      { bw: 100, showVal: ['0.20', '0.50', '0.30'] });
+
+    cbCard(p, 830, 480, 680, 180, 'Marginal of Y', m('col') + .6,
+      { stroke: GREEN, titleFill: '#e4f5ea', titleColor: GREEN });
+    spBars(p, 870, 520, 600, 110, [['0', .1], ['1', .3], ['2', .45], ['3', .15]], m('col') + .8,
+      { bw: 80, showVal: ['0.10', '0.30', '0.45', '0.15'] });
+  }],
+
+  ['joint_cdf', 'Joint cumulative distribution', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'The lower-left block of the joint table', .1, 82, 34);
+
+    cbBox(p, 90, 128, 1420, 82, m('def'), { fill: '#e8f4f6', stroke: TEAL, sw: 2.5, rx: 12 });
+    cbMono(p, 'F(x, y) = P(X ≤ x, Y ≤ y)', 800, 182, m('def') + .12,
+      { size: 30, fill: TEAL, weight: 700, anchor: 'middle' });
+
+    spTable(p, 220, 250, 165, 64, ['X \\ Y', '0', '1', '2', '3'],
+      [
+        ['X=0', '0.05', '0.05', '0.08', '0.02'],
+        ['X=1', '0.05', '0.10', '0.27', '0.08'],
+        ['X=2', '0.00', '0.15', '0.10', '0.05'],
+      ], .2, {});
+    // highlight the 2x3 lower-left block (rows 0-1, cols 0-2)
+    const bx = 220 + 165 + 2, by = 250 + 64 + 2;
+    cbBox(p, bx, by, 3 * 165 - 4, 2 * 64 - 4, m('block') + .2,
+      { fill: '#cfe9ec', stroke: RED, sw: 4, rx: 6, o: 0 });
+    cbTxt(p, 'sum these 6 entries', 550, 530, m('block') + .7,
+      { size: 23, fill: RED, weight: 700, anchor: 'middle' });
+
+    spEq(p, 1060, 250, 450, [
+      ['F(1, 2) = P(X ≤ 1, Y ≤ 2)', COL.chalk, 600],
+      ['= 0.05+0.05+0.08', COL.chalk, 600],
+      ['+ 0.05+0.10+0.27', COL.chalk, 600],
+      ['= 0.60', RED, 700],
+    ], m('block') + .5, { title: 'Worked value', h: 300, size: 20 });
+  }],
+
+  ['q1', 'Quick check: marginal of Y', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Quick check: a marginal from the table', .1, 74, 32);
+    cbBox(p, 100, 120, 1400, 110, .15, { fill: CARD_BG, stroke: TEAL, sw: 2.5, rx: 12 });
+    cbMono(p, 'Column sums for Y:  0.10   0.30   0.45   0.15', 800, 188, .2,
+      { size: 27, fill: TEAL, weight: 700, anchor: 'middle' });
+    const hi = spOpts(p, ['0.10', '0.30', '0.45', '0.15'], 390, .55, { w: 280 });
+    S.q1Hi = hi[2];
+  }, { ask: done => quiz(BAND, [{
+    id: 'sp2-q1',
+    prompt: ['P(Y = 2) from the table?'],
+    build: choice([['0.10'], ['0.30'], ['0.45'], ['0.15']], 2,
+      ['Column sum = 0.45.'],
+      ['Marginal for Y = 0.', 'Marginal for Y = 1.', null, 'Marginal for Y = 3.'],
+      () => { put(S.q1Hi, { o: 1 }); pulseFx(S.q1Hi, 1.06); })
+  }], done) }],
+
+  ['dependence', 'Independence', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Independence means the joint function factors', .1, 82, 34);
+
+    cbBox(p, 90, 130, 1420, 90, m('ind'), { fill: '#e4f5ea', stroke: GREEN, sw: 2.5, rx: 12 });
+    cbMono(p, 'X ⫫ Y   ⇔   f(x, y) = f_X(x) · f_Y(y)   for every pair', 800, 188, m('ind') + .1,
+      { size: 27, fill: GREEN, weight: 700, anchor: 'middle' });
+
+    cbCard(p, 90, 256, 680, 400, 'Cannot be factored', m('factor'),
+      { stroke: RED, titleFill: '#fbeae8', titleColor: RED });
+    cbMono(p, 'f(x, y) = c (2x + y)', 430, 360, m('factor') + .15,
+      { size: 30, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, '2x + y is a sum, not a product.', 430, 440, m('factor') + .6,
+      { size: 24, fill: COL.chalk, anchor: 'middle' });
+    cbTxt(p, 'No g(x) · h(y) can reproduce it.', 430, 496, m('factor') + .9,
+      { size: 22, fill: COL.dim, anchor: 'middle' });
+    cbTag(p, 'dependent', 430, 580, m('factor') + 1.2,
+      { size: 24, anchor: 'middle', fill: '#fbeae8', stroke: RED, textFill: RED, w: 240, padX: 0 });
+
+    cbCard(p, 830, 256, 680, 400, 'Contrast: a product', m('factor') + .4,
+      { stroke: GREEN, titleFill: '#e4f5ea', titleColor: GREEN });
+    cbMono(p, 'f(x, y) = (x/8) · (y/12)', 1170, 360, m('factor') + .7,
+      { size: 28, fill: GREEN, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'A function of x alone', 1170, 440, m('factor') + 1.0,
+      { size: 22, anchor: 'middle' });
+    cbTxt(p, 'times a function of y alone', 1170, 486, m('factor') + 1.2,
+      { size: 22, anchor: 'middle' });
+    cbTag(p, 'independent', 1170, 580, m('factor') + 1.5,
+      { size: 24, anchor: 'middle', fill: '#e4f5ea', stroke: GREEN, textFill: GREEN, w: 240, padX: 0 });
+  }],
+
+  ['minmax', 'Maximum and minimum of independent variables', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Independence simplifies maxima and minima', .1, 82, 34);
+
+    cbCard(p, 90, 140, 680, 510, 'Z = max(X, Y)', m('z'),
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    cbTxt(p, 'Z ≤ z  means BOTH X ≤ z and Y ≤ z', 430, 248, m('z') + .2,
+      { size: 22, anchor: 'middle', weight: 600 });
+    cbMono(p, 'F_Z(z) = F_X(z) · F_Y(z)', 430, 344, m('z') + .6,
+      { size: 27, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbBox(p, 150, 412, 560, 170, m('z') + .9,
+      { fill: '#eef7f8', stroke: TEAL, sw: 2, rx: 10 });
+    cbTxt(p, 'both must be small', 430, 478, m('z') + 1.05,
+      { size: 23, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'product of the two CDFs', 430, 534, m('z') + 1.25,
+      { size: 21, fill: COL.dim, anchor: 'middle' });
+
+    cbCard(p, 830, 140, 680, 510, 'W = min(X, Y)', m('w'),
+      { stroke: RED, titleFill: '#fbeae8', titleColor: RED });
+    cbTxt(p, 'W > w  means BOTH X > w and Y > w', 1170, 248, m('w') + .2,
+      { size: 22, anchor: 'middle', weight: 600 });
+    cbMono(p, 'F_W(w) = 1 − [1 − F_X(w)][1 − F_Y(w)]', 1170, 344, m('w') + .6,
+      { size: 23, fill: RED, weight: 700, anchor: 'middle' });
+    cbBox(p, 890, 412, 560, 170, m('w') + .9,
+      { fill: '#fff7f5', stroke: RED, sw: 2, rx: 10 });
+    cbTxt(p, 'use the complement', 1170, 478, m('w') + 1.05,
+      { size: 23, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'at least one must be small', 1170, 534, m('w') + 1.25,
+      { size: 21, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['continuous_joint', 'Joint density as a surface', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Continuous joint density: a surface over the plane', .1, 82, 32);
+
+    cbCard(p, 90, 134, 720, 520, 'Volume = probability', m('surface'),
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    const X0 = 150, Y0 = 240, W = 600, H = 280;
+    spAxes(p, X0, Y0, W, H, 'x', 'y', m('surface') + .1,
+      { xt: [[0, '0'], [1, '1']], yt: [[0, '0'], [1, '1']] });
+    // stylised surface: stacked contour ellipses
+    for (let i = 0; i < 5; i++) {
+      const r = 0.14 + i * .07;
+      cbBox(p, X0 + W * (.55 - r), Y0 + H * (.55 - r * .8), W * 2 * r, H * 2 * r * .8,
+        m('surface') + .25 + i * .14,
+        { fill: i % 2 ? '#dff0f2' : '#cfe9ec', stroke: TEAL, sw: 1.8, rx: 30 });
+    }
+    cbTxt(p, 'height = f(x, y)', 450, 588, m('surface') + 1.1,
+      { size: 22, fill: TEAL, weight: 700, anchor: 'middle' });
+
+    cbBox(p, 430, 390, 220, 130, m('region') + .25,
+      { fill: '#f6d9c9', stroke: RED, sw: 3, rx: 4, o: 0 });
+
+    cbCard(p, 860, 134, 650, 520, 'Rules and rectangles', m('volume'),
+      { stroke: GREEN, titleFill: '#e4f5ea', titleColor: GREEN });
+    cbTxt(p, 'f(x, y) ≥ 0', 1185, 242, m('volume') + .15,
+      { size: 27, font: MONO, fill: GREEN, weight: 700, anchor: 'middle' });
+    cbTxt(p, '∬ f(x, y) dx dy = 1', 1185, 312, m('volume') + .5,
+      { size: 26, font: MONO, fill: GREEN, weight: 700, anchor: 'middle' });
+    cbBox(p, 920, 370, 530, 190, m('region') + .2,
+      { fill: '#fff7f5', stroke: RED, sw: 2.5, rx: 12 });
+    cbMono(p, 'P(a ≤ X ≤ b, c ≤ Y ≤ d)', 1185, 434, m('region') + .35,
+      { size: 22, fill: RED, weight: 700, anchor: 'middle' });
+    cbMono(p, '= ∬ f(x, y) dx dy', 1185, 492, m('region') + .65,
+      { size: 23, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'volume above the rectangle', 1185, 534, m('region') + .9,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['marginal_cont', 'Continuous marginals and recovery', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Integrate a slice to get one marginal', .1, 82, 34);
+
+    const X0 = 120, Y0 = 210, W = 580, H = 300;
+    spAxes(p, X0, Y0, W, H, 'x', 'y', m('strip') + .1,
+      { xt: [[0, '0'], [1, '1']], yt: [[0, '0'], [1, '1']] });
+    cbBox(p, X0 + W * .45, Y0, 68, H, m('strip') + .35,
+      { fill: '#cfe9ec', stroke: RED, sw: 3, rx: 2, o: 0 });
+    cbTxt(p, 'fix x, integrate over y', 410, 568, m('strip') + .7,
+      { size: 22, fill: RED, weight: 700, anchor: 'middle' });
+
+    spEq(p, 770, 140, 740, [
+      ['f_X(x) = ∫ f(x, y) dy', TEAL, 700],
+      ['f_Y(y) = ∫ f(x, y) dx', GREEN, 700],
+      ['f(x, y) = ∂²F / ∂x ∂y', RED, 700],
+    ], m('marg'), { title: 'Slices and derivatives', h: 250, size: 25 });
+    cbTxt(p, 'Differentiating the joint CDF twice', 1140, 460, m('cdf') + .3,
+      { size: 22, fill: COL.dim, anchor: 'middle' });
+    cbTxt(p, 'recovers the joint density.', 1140, 504, m('cdf') + .6,
+      { size: 22, fill: COL.dim, anchor: 'middle' });
+
+    cbBox(p, 770, 560, 740, 96, m('cdf') + .9,
+      { fill: '#f3efe2', stroke: EDGE, sw: 2, rx: 12 });
+    cbTxt(p, 'Marginal CDF:  F_X(x) = F(x, ∞)', 1140, 620, m('cdf') + 1.05,
+      { size: 23, fill: TEAL, weight: 700, anchor: 'middle' });
+  }],
+
+  ['ex118', 'Example: f(x, y) = cxy on a rectangle', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Example: f(x, y) = c x y on 0 < x < 4, 1 < y < 5', .1, 82, 30);
+
+    const X0 = 130, Y0 = 220, W = 520, H = 310;
+    spAxes(p, X0, Y0, W, H, 'x', 'y', m('density') + .1,
+      { xt: [[0, '0'], [1, '4']], yt: [[0, '1'], [1, '5']] });
+    cbBox(p, X0 + 10, Y0 + 10, W - 20, H - 20, m('density') + .3,
+      { fill: '#dff0f2', stroke: TEAL, sw: 2.5, rx: 4 });
+    cbTxt(p, 'rectangle  (0,4) × (1,5)', 390, 352, m('density') + .55,
+      { size: 22, fill: TEAL, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'height ∝ x · y', 390, 400, m('density') + .8,
+      { size: 21, fill: COL.dim, anchor: 'middle' });
+
+    spEq(p, 740, 150, 770, [
+      ['∫₀⁴ x dx · ∫₁⁵ y dy = 8 · 12 = 96', COL.chalk, 600],
+      ['96c = 1   ⇒   c = 1/96', TEAL, 700],
+      ['f(x, y) = (x/8) · (y/12)  → factors!', GREEN, 700],
+    ], m('norm'), { title: 'Normalise, then factor', h: 266, size: 22 });
+    cbTag(p, 'X and Y are independent', 1125, 500, m('factor') + .6,
+      { size: 23, anchor: 'middle', fill: '#e4f5ea', stroke: GREEN, textFill: GREEN, w: 400, padX: 0 });
+  }],
+
+  ['q2', 'Quick check: marginal CDF', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Quick check: marginal CDF of X', .1, 74, 32);
+    cbBox(p, 100, 120, 1400, 110, .15, { fill: CARD_BG, stroke: TEAL, sw: 2.5, rx: 12 });
+    cbMono(p, 'f(x, y) = xy/96 on (0,4) × (1,5)   ⇒   f_X(x) = x/8', 800, 188, .2,
+      { size: 25, fill: TEAL, weight: 700, anchor: 'middle' });
+    const hi = spOpts(p, ['x²/16', 'x/8', 'x²/8', 'x/4'], 390, .55, { w: 280 });
+    S.q2Hi = hi[0];
+  }, { ask: done => quiz(BAND, [{
+    id: 'sp2-q2',
+    prompt: ['Find F_X(x) on 0 < x < 4.'],
+    build: choice([['x²/16'], ['x/8'], ['x²/8'], ['x/4']], 0,
+      ['F_X(x) = ∫₀ˣ t/8 dt = x²/16.'],
+      ['That is the density f_X(x).', null, 'Reaches 2 at x = 4, not 1.', 'Reaches 1 at x = 2, not 4.'],
+      () => { put(S.q2Hi, { o: 1 }); pulseFx(S.q2Hi, 1.06); })
+  }], done) }],
+
+  ['conditional', 'Conditioning on an observed value', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'Conditioning restricts the sample space', .1, 82, 34);
+
+    cbBox(p, 90, 128, 1420, 84, m('def'), { fill: '#e8f4f6', stroke: TEAL, sw: 2.5, rx: 12 });
+    cbTxt(p, 'Once X = x is known, only the row X = x remains possible.', 800, 182, m('def') + .1,
+      { size: 25, fill: TEAL, weight: 700, anchor: 'middle' });
+
+    cbCard(p, 90, 250, 710, 410, 'Discrete conditional', m('disc'),
+      { stroke: GREEN, titleFill: '#e4f5ea', titleColor: GREEN });
+    cbMono(p, 'f(y | x) = f(x, y) / f_X(x)', 445, 352, m('disc') + .15,
+      { size: 25, fill: GREEN, weight: 700, anchor: 'middle' });
+    cbBox(p, 140, 400, 610, 194, m('eg'), { fill: CARD_BG, stroke: EDGE, sw: 2, rx: 10 });
+    cbMono(p, 'f(x, y) = (2x + y)/42,  x = 2', 445, 458, m('eg') + .15,
+      { size: 22, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    cbMono(p, 'f(y | 2) = (4 + y) / 22', 445, 518, m('eg') + .55,
+      { size: 24, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'row total at x = 2 is 22/42', 445, 568, m('eg') + .85,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+
+    cbCard(p, 850, 250, 660, 410, 'Normalise one slice', m('eg') + .3,
+      { stroke: RED, titleFill: '#fbeae8', titleColor: RED });
+    const vals = [['y=0', '4/22'], ['y=1', '5/22'], ['y=2', '6/22'], ['y=3', '7/22']];
+    vals.forEach(([l, s], i) => {
+      const x = 890 + i * 150;
+      cbBox(p, x, 350, 132, 150, m('eg') + .7 + i * .14,
+        { fill: '#fff7f5', stroke: EDGE, sw: 2, rx: 10 });
+      cbTxt(p, l, x + 66, 398, m('eg') + .75 + i * .14,
+        { size: 19, fill: COL.dim, anchor: 'middle' });
+      cbTxt(p, s, x + 66, 462, m('eg') + .8 + i * .14,
+        { size: 24, font: MONO, fill: RED, weight: 700, anchor: 'middle' });
+    });
+    cbTxt(p, '(4 + 5 + 6 + 7) / 22 = 1  ✓', 1180, 580, m('eg') + 1.4,
+      { size: 22, fill: GREEN, weight: 700, anchor: 'middle' });
+  }],
+
+  ['cond_cont', 'Triangular joint density and conditioning', (m) => {
+    const p = panel(0);
+    beatTitle(p, 'f(x, y) = 8xy on the triangle 0 < y < x < 1', .1, 82, 32);
+
+    const X0 = 110, Y0 = 190, W = 520, H = 350;
+    spAxes(p, X0, Y0, W, H, 'x', 'y', m('triangle') + .1,
+      { xt: [[0, '0'], [1, '1']], yt: [[0, '0'], [1, '1']] });
+    const tri = `M${X0} ${Y0 + H}L${X0 + W} ${Y0 + H}L${X0 + W} ${Y0}`;
+    const e = path(p, tri, { fill: '#dff0f2', stroke: TEAL, 'stroke-width': 3 }, { o: 0 });
+    show(e, m('triangle') + .35, .6);
+    cbBox(p, X0 + W * .62, Y0, 42, H * .62, m('mx') + .2,
+      { fill: '#f6d9c9', stroke: RED, sw: 2.5, rx: 2, o: 0 });
+    cbBox(p, X0 + W * .30, Y0 + H * .38, W * .70, 26, m('my') + .2,
+      { fill: '#e4f5ea', stroke: GREEN, sw: 2.5, rx: 2, o: 0 });
+    cbTxt(p, 'y < x', 410, 578, m('triangle') + .9,
+      { size: 22, fill: TEAL, weight: 700, anchor: 'middle' });
+
+    spEq(p, 700, 140, 810, [
+      ['f_X(x) = ∫₀ˣ 8xy dy = 4x³', TEAL, 700],
+      ['f_Y(y) = ∫_y¹ 8xy dx = 4y(1 − y²)', GREEN, 700],
+      ['f(y | x) = 8xy / 4x³ = 2y / x²', RED, 700],
+    ], m('mx'), { title: 'Marginals and conditional', h: 270, size: 22 });
+    cbBox(p, 700, 460, 810, 150, m('cy') + .4,
+      { fill: '#fff7f5', stroke: RED, sw: 2.5, rx: 12 });
+    cbTxt(p, 'At x = 1:   f(y | 1) = 2y   on 0 < y < 1', 1105, 522, m('cy') + .6,
+      { size: 24, font: MONO, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(p, 'Slice the triangle at a fixed x, then renormalise.', 1105, 574, m('cy') + .9,
+      { size: 20, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['final1', 'Chapter practice', (m) => {
+    const p = panel(0);
+    const gA = G(p, { o: 0 });
+    cbCard(gA, 90, 376, 680, 380, 'Triangle 0 < y < x < 1', false,
+      { stroke: TEAL, titleFill: '#e8f4f6', titleColor: TEAL });
+    const X0 = 150, Y0 = 446, W = 500, H = 220;
+    spAxes(gA, X0, Y0, W, H, 'x', 'y', false,
+      { xt: [[0, '0'], [1, '1']], yt: [[0, '0'], [1, '1']] });
+    const tri = path(gA, `M${X0} ${Y0 + H}L${X0 + W} ${Y0 + H}L${X0 + W} ${Y0}`,
+      { fill: '#dff0f2', stroke: TEAL, 'stroke-width': 3 }, { o: 1 });
+    cbTxt(gA, 'f(x, y) = 8xy', 480, 735, false,
+      { size: 22, font: MONO, fill: TEAL, weight: 700, anchor: 'middle' });
+    const rA = cbBox(gA, 120, 738, 620, 24, false, { fill: 'none', stroke: GREEN, sw: 3.5, rx: 8, o: 0 });
+
+    const gB = G(p, { o: 0 });
+    cbCard(gB, 820, 376, 690, 380, 'Conditional at X = 1', false,
+      { stroke: RED, titleFill: '#fbeae8', titleColor: RED });
+    cbTxt(gB, 'f(y | 1) = 2y   on 0 < y < 1', 1165, 460, false,
+      { size: 24, font: MONO, fill: RED, weight: 700, anchor: 'middle' });
+    cbTxt(gB, 'P(Y > 1/2 | X = 1) = ∫₁/₂¹ 2y dy', 1165, 525, false,
+      { size: 21, font: MONO, fill: COL.chalk, weight: 600, anchor: 'middle' });
+    cbBox(gB, 970, 570, 390, 100, false, { fill: '#fff7f5', stroke: RED, sw: 2.5, rx: 12 });
+    cbTxt(gB, '3/4', 1165, 636, false, { size: 40, font: MONO, fill: RED, weight: 700, anchor: 'middle' });
+    const rB = cbBox(gB, 850, 738, 630, 24, false, { fill: 'none', stroke: GREEN, sw: 3.5, rx: 8, o: 0 });
+
+    show(gA, .12, .4);
+    S.finalQuiz = {
+      showA: () => { put(gA, { o: 1 }); put(gB, { o: 0 }); },
+      showB: () => { put(gA, { o: 0 }); put(gB, { o: 1 }); },
+      rA, rB,
+    };
+  }, { ask: done => {
+    const F = S.finalQuiz;
+    F.showA();
+    quiz(SCREEN, [{
+      id: 'sp2-p1',
+      prompt: ['For the triangular density 8xy, what is the marginal f_X(x)?'],
+      build: (body, api) => { F.showA(); return choice(
+        [['2x³'], ['4x³'], ['8x³'], ['4x²']], 1,
+        ['∫₀ˣ 8xy dy = 4x³, which integrates to 1 on (0, 1).'],
+        ['Factor 8/2 = 4, not 8/4 = 2.', null, 'That integrates to 2 on (0, 1).', 'That comes from integrating over x, not y.'],
+        () => { put(F.rA, { o: 1 }); pulseFx(F.rA, 1.02); })(body, api); },
+    }, {
+      id: 'sp2-p2',
+      prompt: ['What is P(Y > 1/2 | X = 1)?'],
+      build: (body, api) => { F.showB(); return choice(
+        [['1/4'], ['1/2'], ['3/4'], ['1']], 2,
+        ['∫₁/₂¹ 2y dy = 1 − 1/4 = 3/4.'],
+        ['That is P(Y ≤ 1/2 | X = 1).', 'That would be the integral from 0 to 1/2.', null, 'The conditional density integrates to 1 over all y, not above 1/2.'],
+        () => { put(F.rB, { o: 1 }); pulseFx(F.rB, 1.02); })(body, api); },
+    }], done, 'Chapter practice');
+  } }],
+
+  ['finish', 'End', (m) => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+BILINGUAL.init();
+</script>
+</body>
+</html>
